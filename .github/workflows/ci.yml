@@ -1,38 +1,59 @@
-name: exact-source-ci
+name: diagnostic-native-macos-chrome
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Publish a new release from the selected version tag
-        type: boolean
-        default: false
-      latest:
-        description: Mark the new release as latest
-        type: boolean
-        default: false
 permissions:
   contents: read
+defaults:
+  run:
+    shell: bash
 jobs:
-  verify:
-    uses: Captain0hamu/seshpeek/.github/workflows/verify-source.yml@c5ec0e10a9b6586e102b1ec78b36b7cbab88eebb
-    with:
-      source_repository: ${{ github.repository }}
-      source_sha: ${{ github.sha }}
-      verification_sha: c5ec0e10a9b6586e102b1ec78b36b7cbab88eebb
-      prepare_release: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
-  publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && startsWith(github.ref, 'refs/tags/v')
-    needs: verify
-    permissions:
-      contents: write
-    uses: Captain0hamu/seshpeek/.github/workflows/publish-assets.yml@c5ec0e10a9b6586e102b1ec78b36b7cbab88eebb
-    with:
-      source_repository: ${{ github.repository }}
-      source_sha: ${{ github.sha }}
-      verification_sha: c5ec0e10a9b6586e102b1ec78b36b7cbab88eebb
-      source_tag: ${{ github.ref_name }}
-      release_asset_name: ${{ needs.verify.outputs.release_asset_name }}
-      latest: ${{ inputs.latest }}
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          path: diagnostic-workflow
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Captain0hamu/seshpeek
+          ref: 3efdb17c01e1c6afa1f3e70d5e302167b11572dd
+          persist-credentials: false
+          path: verification
+      - name: Record immutable inputs and require native architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          test "$(git -C diagnostic-workflow rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C verification rev-parse HEAD)" = 3efdb17c01e1c6afa1f3e70d5e302167b11572dd
+          printf 'workflow=%s\nverification=%s\n' "$GITHUB_SHA" "$(git -C verification rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Read-only native SDK, Security symbols and actual installed Chrome probe
+        run: |
+          sh verification/tools/probe-darwin-chrome.sh "$RUNNER_TEMP/chrome-probe"
+      - name: Show evidence even on failure
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/chrome-probe/probe.log"; then
+            cat "$RUNNER_TEMP/chrome-probe/probe.log"
+            cat "$RUNNER_TEMP/chrome-probe/probe.log" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Preserve diagnostic-only evidence, not release assets
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: diagnostic-chrome-${{ matrix.arch }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/chrome-probe/probe.log
+            ${{ runner.temp }}/chrome-probe/sdk-probe.c
+          if-no-files-found: warn
+          retention-days: 7
