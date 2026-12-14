@@ -332,7 +332,11 @@ static bool parse(int argc, char **argv, bs_options *o, int *pos, bs_error *e)
         bs_fail(e, BS_USAGE, "Unknown format");
     else if (!enum_ok(o->color, "auto", "always", "never"))
         bs_fail(e, BS_USAGE, "Unknown color mode; use auto, always or never");
+#ifdef __APPLE__
+    else if (o->key_store && !enum_ok(o->key_store, "auto", "keychain", NULL))
+#else
     else if (o->key_store && !enum_ok(o->key_store, "auto", "secret-service", "kwallet"))
+#endif
         bs_fail(e, BS_USAGE, "Unknown key store");
     else if (o->all && o->fetch)
         bs_fail(e, BS_USAGE, "--all and --fetch are mutually exclusive");
@@ -683,11 +687,9 @@ int main(int argc, char **argv)
     }
 #ifdef __APPLE__
     /* Reject unavailable capabilities before profile, manifest, or runtime IO. */
-    if (!strcmp(cmd, "browser") || o.instance || !strcmp(o.backend, "live") ||
-        (o.browser && !strcmp(o.browser, "chrome"))) {
+    if (!strcmp(cmd, "browser") || o.instance || !strcmp(o.backend, "live")) {
         bs_fail(&e, BS_UNSUPPORTED,
-                "Managed live and Chrome key storage are not implemented on experimental Darwin; "
-                "use Firefox offline");
+                "Managed live is not implemented on experimental Darwin; use Firefox or Chrome offline");
         goto error;
     }
 #endif
@@ -815,12 +817,14 @@ int main(int argc, char **argv)
                 goto error;
             cache_ids("profiles", result);
             if (!strcmp(o.backend, "auto")) {
+#ifndef __APPLE__
                 json_t *managed = managed_profiles(&o, &e);
                 if (!managed)
                     goto error;
                 cache_ids("instances", managed);
                 json_array_extend(result, managed);
                 json_decref(managed);
+#endif
             }
         } else {
             result = !live ? bs_ff_profiles(&e) : managed_profiles(&o, &e);

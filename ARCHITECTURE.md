@@ -115,6 +115,24 @@ TERM前とKILL直前に `waitpid(WNOHANG)` で未回収状態を確認し、回�
 source の `include/`、platform feature define、OpenSSL を必要とします。
 macOS の通常 build は同じ application list、offline 専用 manual driver は TUI を link しません。
 
+## Darwin Chrome offline candidate
+
+DarwinのChrome discoveryは `~/Library/Application Support/Google/` 配下の各公式channelを対象にします。
+CLIの明示root overrideは維持し、LinuxのXDG/Flatpak探索はDarwinへ持ち込みません。
+Cookie DBのprivate snapshot・URL/context scope・schema/host digest検査は共通処理です。
+OSごとのcipher/tag/derivationだけをchrome_offline.cの一箇所で選び、Linux v11の挙動を維持します。
+
+key_store_darwin.cはSecurity.frameworkの既存generic-password readのみを使用します。
+doctorはattributesだけ、抽出は必要なscoped encrypted rowがある場合だけdataを要求します。
+UIは要求せず、正常なOS認可で既にread可能なitemだけが対象です。作成・unlock・ACL変更・fallbackはしません。
+Keychain同期呼出はworkerへ隔離し、callerはmonotonic deadline内で待ちます。
+timeout後のin-flight呼出は強制cancelせず、workerがlate resultとowned bufferを清掃します。
+アプリ所有bufferは消去しますが、Apple framework内部のコピー消去やOS呼出の即時cancelは保証しません。
+errSecInteractionNotAllowedだけからlockedとACL要求を断定せず、interaction-requiredとして報告します。
+
+managed liveは引き続きunavailableです。Linuxのpidfdと同等の所有・停止保証を弱めません。
+この節は実装candidateの説明であり、native SDK buildや実Chrome検証成功の記録ではありません。
+
 ## 開発と配布を分ける
 
 Firefoxのprofile解決では、`offline.c` 内のprivate scanで条件に一致するdistinct pathを数えます。

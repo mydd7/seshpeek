@@ -262,22 +262,33 @@ json_t *bs_chrome_profiles(bs_error *e)
             goto fail;
     } else {
         const char *base = getenv("CHROME_CONFIG_HOME");
+#ifndef __APPLE__
         bool flatpak = !base || !*base;
         if (!base || !*base)
             base = getenv("XDG_CONFIG_HOME");
+#endif
         char *owned = NULL;
         if (!base || !*base) {
             const char *home = getenv("HOME");
             if (!home || !*home)
                 return out;
+#ifdef __APPLE__
+            if (asprintf(&owned, "%s/Library/Application Support/Google", home) < 0) {
+#else
             if (asprintf(&owned, "%s/.config", home) < 0) {
+#endif
                 bs_fail(e, BS_IO, "Out of memory");
                 goto fail;
             }
             base = owned;
         }
+#ifdef __APPLE__
+        const char *channels[] = {"Chrome", "Chrome Beta", "Chrome Dev", "Chrome Canary",
+                                  "Chrome for Testing"};
+#else
         const char *channels[] = {"google-chrome", "google-chrome-beta", "google-chrome-unstable",
                                   "google-chrome-canary", "google-chrome-for-testing"};
+#endif
         bool ok = true;
         for (size_t i = 0; i < sizeof channels / sizeof *channels && ok; ++i) {
             char *root = NULL;
@@ -291,6 +302,7 @@ json_t *bs_chrome_profiles(bs_error *e)
         free(owned);
         if (!ok)
             goto fail;
+#ifndef __APPLE__
         /* Flathub com.google.Chrome uses Google's stable Chrome package:
          * https://github.com/flathub/com.google.Chrome/blob/master/com.google.Chrome.yaml
          * Flatpak's default XDG_CONFIG_HOME is ~/.var/app/<app-id>/config:
@@ -308,6 +320,7 @@ json_t *bs_chrome_profiles(bs_error *e)
             if (!ok)
                 goto fail;
         }
+#endif
     }
     /* Stable output independent of directory enumeration and JSON key order. */
     size_t n = json_array_size(out);

@@ -81,7 +81,7 @@ json_t *bs_ff_cookies(const char *profile, const bs_options *o, const char *url,
                       bs_error *e);
 json_t *bs_ff_doctor(const char *profile, bs_error *e);
 json_t *bs_chrome_offline_doctor(const bs_options *o, bs_error *e);
-/* Linux Google Chrome metadata discovery. NULL selection requires one candidate;
+/* Google Chrome metadata discovery. NULL selection requires one candidate;
  * explicit directory / discovered ID / unique name selects one owned path. */
 json_t *bs_chrome_profiles(bs_error *e);
 char *bs_chrome_profile(const char *selection, bs_error *e);

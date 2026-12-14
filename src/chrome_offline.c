@@ -12,12 +12,32 @@
 #include <time.h>
 #include <unistd.h>
 
-/* Format evidence: Chrome 158.0.8127.88, upstream revision below. */
+/* Format evidence: Chrome 158.0.8127.88, upstream revision below.
+ * Darwin: components/os_crypt/async/browser/keychain_key_provider.mm.
+ * Linux v10/basic fallback remains unsupported; Darwin v10 uses OS Keychain. */
 static const struct {
     int min_schema, max_schema, host_digest_schema;
     const char *revision, *tag, *salt;
     int pbkdf2_iterations;
-} chrome_format = {10, 24, 24, "0cefb18236a23db1ebb6b2bc040fbbaf8cbe759e", "v11", "saltysalt", 1};
+    const char *key_reason, *cipher_error, *framing_error, *decryption_error, *encryption;
+} chrome_format = {
+    10, 24, 24, "0cefb18236a23db1ebb6b2bc040fbbaf8cbe759e",
+#ifdef __APPLE__
+    "v10", "saltysalt", 1003,
+    "v10 requires an authorized unlocked macOS Keychain item; no fallback key is used.",
+    "Selected Cookie cipher is not macOS v10; no basic/v11/v12/v20 or empty-key fallback is attempted",
+    "Chrome macOS v10 ciphertext framing is invalid",
+    "OS key was readable but macOS v10 decryption failed; check selected profile/store and authorization",
+    "v10; AES-128-CBC; OS-authorized Keychain key"
+#else
+    "v11", "saltysalt", 1,
+    "v11 requires an authorized unlocked OS key store; no basic/empty-key fallback is used.",
+    "Selected Cookie cipher is not v11; no v10/basic/v12/v20 or empty-key fallback is attempted",
+    "Chrome v11 ciphertext framing is invalid",
+    "OS key was readable but v11 decryption failed; check selected profile/store and authorization",
+    "v11; AES-128-CBC; OS-authorized key"
+#endif
+};
 
 static bool identity_equal(const struct stat *a, const struct stat *b)
 {
@@ -131,7 +151,7 @@ json_t *bs_chrome_offline_doctor(const bs_options *o, bs_error *e)
     json_t *report = json_pack(
         "{s:s,s:s,s:b,s:s,s:s,s:s}", "browser", "chrome", "backend", "offline", "cookie_extraction",
         0, "status", "conditional", "key_storage_provider", "normal-user-session-api", "reason",
-        "v11 requires an authorized unlocked OS key store; no basic/empty-key fallback is used.");
+        chrome_format.key_reason);
     bs_error probe_error = {0};
     json_t *provider = bs_key_store_probe(o, &probe_error);
     if (provider) {
@@ -519,14 +539,12 @@ static json_t *read_scoped(sqlite3 *db, void *opaque, bs_error *e)
             }
             if (bytes < 3 || memcmp(blob, chrome_format.tag, 3)) {
                 json_decref(c);
-                bs_fail(e, BS_UNSUPPORTED,
-                        "Selected Cookie cipher is not v11; no v10/basic/v12/v20 or empty-key "
-                        "fallback is attempted");
+                bs_fail(e, BS_UNSUPPORTED, "%s", chrome_format.cipher_error);
                 goto done_error;
             }
             if (bytes < 19 || (bytes - 3) % 16) {
                 json_decref(c);
-                bs_fail(e, BS_SOURCE, "Chrome v11 ciphertext framing is invalid");
+                bs_fail(e, BS_SOURCE, "%s", chrome_format.framing_error);
                 goto done_error;
             }
             char *hex = malloc((size_t)bytes * 2 + 1);
@@ -604,9 +622,7 @@ static bool decrypt_row(json_t *c, const unsigned char key[16], int schema, bs_e
     if (n < 19 || (n - 3) % 16 || EVP_DecryptInit_ex(ctx, EVP_aes_128_cbc(), NULL, key, iv) != 1 ||
         EVP_DecryptUpdate(ctx, plain, &a, cipher + 3, (int)n - 3) != 1 ||
         EVP_DecryptFinal_ex(ctx, plain + a, &b) != 1) {
-        bs_fail(e, BS_PERMISSION,
-                "OS key was readable but v11 decryption failed; check selected profile/store and "
-                "authorization");
+        bs_fail(e, BS_PERMISSION, "%s", chrome_format.decryption_error);
         goto done;
     }
     plain_size = (size_t)(a + b);
@@ -638,7 +654,7 @@ static bool decrypt_row(json_t *c, const unsigned char key[16], int schema, bs_e
         goto done;
     }
     json_object_del(c, "_encrypted");
-    json_object_set_new(c, "encryption", json_string("v11; AES-128-CBC; OS-authorized key"));
+    json_object_set_new(c, "encryption", json_string(chrome_format.encryption));
     json_object_set_new(
         c, "integrity",
         json_string(schema >= chrome_format.host_digest_schema
