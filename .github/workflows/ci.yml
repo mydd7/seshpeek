@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Captain0hamu/seshpeek
-          ref: 3efdb17c01e1c6afa1f3e70d5e302167b11572dd
+          ref: f8cd5ed51331414c8dc23582dcb964f057bce123
           persist-credentials: false
           path: verification
       - name: Record immutable inputs and require native architecture
@@ -35,9 +35,10 @@ jobs:
         run: |
           test "$(uname -m)" = "$EXPECTED_ARCH"
           test "$(git -C diagnostic-workflow rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git -C verification rev-parse HEAD)" = 3efdb17c01e1c6afa1f3e70d5e302167b11572dd
+          test "$(git -C verification rev-parse HEAD)" = f8cd5ed51331414c8dc23582dcb964f057bce123
           printf 'workflow=%s\nverification=%s\n' "$GITHUB_SHA" "$(git -C verification rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Read-only native SDK, Security symbols and actual installed Chrome probe
+        timeout-minutes: 4
         run: |
           sh verification/tools/probe-darwin-chrome.sh "$RUNNER_TEMP/chrome-probe"
       - name: Show evidence even on failure
